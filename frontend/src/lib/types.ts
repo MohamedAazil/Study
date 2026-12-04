@@ -162,21 +162,3 @@ export interface DailyReport {
   summary: string | null;
   details: { task_id: string; title: string; subject: string | null; completed: boolean }[];
 }
-
-export interface AppNotification {
-  id: string;
-  recipient_id: string;
-  student_id: string | null;
-  kind: string;
-  title: string;
-  body: string | null;
-  data: Record<string, unknown>;
-  read_at: string | null;
-  created_at: string;
-}
-
-export interface NotificationPreferences {
-  parent_id: string;
-  in_app_enabled: boolean;
-  email_enabled: boolean;
-}

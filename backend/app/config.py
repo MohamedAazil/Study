@@ -60,17 +60,6 @@ class Settings(BaseSettings):
     chat_top_k: int = 6
     examiner_top_k: int = 20
 
-    # Notifications
-    resend_api_key: str = ""
-    email_from: str = "Study Assistant <reports@example.com>"
-    frontend_url: str = "http://localhost:5173"
-
-    # End-of-day job
-    enable_scheduler: bool = False
-    eod_cron_hour: int = 20
-    eod_cron_minute: int = 0
-    eod_timezone: str = "UTC"
-
     @field_validator("cors_origins", "generation_providers", "embedding_providers", mode="before")
     @classmethod
     def _parse_list(cls, value: object) -> object:

@@ -7,7 +7,7 @@ An AI study assistant for students, with read-only access for their parents and 
 - **Document library**: textbooks, study materials and past papers stored in Supabase Storage.
 - **Tutor chat**: RAG over textbooks/materials only, with citations that open the PDF at the cited page.
 - **Examiner**: builds practice papers from past papers + mark schemes, then grades text/PDF answers and writes a per-topic focus report.
-- **Parent reports**: an end-of-day job writes daily reports and sends them to parents in-app and/or by email.
+- **Parent reports**: parents click "Generate today's report" on their dashboard to build a child's daily report on demand and view it in-app.
 
 ## Architecture
 
@@ -18,24 +18,23 @@ frontend/  React + TypeScript + Vite ──(Supabase JWT)──▶ backend/  Fas
                                                               ├── Supabase Postgres (service role + RLS)
                                                               ├── Supabase Storage  (bucket "documents")
                                                               ├── Pinecone (namespaces "materials" / "pastpapers")
-                                                              ├── LLMs: OpenAI → Anthropic → Cohere (failover)
-                                                              └── Resend (parent emails)
+                                                              └── LLMs: OpenAI → Anthropic → Cohere (failover)
 ```
 
 | Path | Purpose |
 | --- | --- |
-| `backend/app/main.py` | FastAPI app, CORS, optional in-process scheduler, `/health` |
+| `backend/app/main.py` | FastAPI app, CORS, `/health` |
 | `backend/app/config.py` | Environment-driven settings (pydantic-settings) |
 | `backend/app/auth.py` | Supabase JWT verification, `require_roles(...)`, parent/teacher access helpers |
 | `backend/app/db/` | Supabase client and storage helpers |
 | `backend/supabase/migrations/` | SQL schema, RLS policies, storage bucket |
-| `backend/app/routers/` | `auth`, `timetable`, `tasks`, `documents`, `chat`, `exams`, `reports`, `notifications` |
+| `backend/app/routers/` | `auth`, `timetable`, `tasks`, `documents`, `chat`, `exams`, `reports` |
 | `backend/app/llm/` | `GenerationProvider` / `EmbeddingProvider` protocols, OpenAI/Anthropic/Cohere, retry + failover factory |
 | `backend/app/ingestion/` | PDF text (pdfplumber → PyMuPDF), page-aware chunking, embeddings, Pinecone upsert, timetable parser |
 | `backend/app/agents/rag_chat.py` | LangChain RAG chain over the `materials` namespace only |
 | `backend/app/agents/examiner.py` | LangGraph graphs: retrieve → extract → select → adapt → finalise; grade → focus report → persist |
-| `backend/app/notifications/` | `Notifier` interface, Resend implementation, end-of-day job, APScheduler hook |
-| `backend/scripts/` | `seed.py`, `run_eod_job.py` |
+| `backend/app/services/reports.py` | daily report builder used by `POST /reports/daily/generate` |
+| `backend/scripts/` | `seed.py` |
 | `frontend/src/lib/` | `api.ts` (typed client), `supabase.ts`, `auth.tsx` (session + role) |
 | `frontend/src/pages/` | Login, Timetable, To-Do, Documents, Chat, Examiner, Parent dashboard |
 
@@ -73,9 +72,7 @@ Copy `backend/.env.example` → `backend/.env` and `frontend/.env.example` → `
 | `OPENAI_API_KEY` | yes | `OPENAI_CHAT_MODEL=gpt-4o`, `OPENAI_EMBEDDING_MODEL=text-embedding-3-large` |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_CHAT_MODEL` | optional | generation fallback |
 | `COHERE_API_KEY`, `COHERE_CHAT_MODEL`, `COHERE_EMBEDDING_MODEL` | optional | generation + embedding fallback |
-| `RESEND_API_KEY`, `EMAIL_FROM` | optional | without a key, emails are logged to the console |
-| `ENABLE_SCHEDULER`, `EOD_CRON_HOUR`, `EOD_CRON_MINUTE`, `EOD_TIMEZONE` | | in-process end-of-day job (see below) |
-| `CORS_ORIGINS`, `FRONTEND_URL` | | default `http://localhost:5173` |
+| `CORS_ORIGINS` | | default `http://localhost:5173` |
 
 ### Frontend (`frontend/.env`)
 
@@ -140,27 +137,16 @@ The seed creates:
 
 Run it once on a fresh project: re-running reuses the accounts and subjects but adds another timetable, a second set of tasks and duplicate documents. The demo accounts are for local/dev projects only.
 
-## End-of-day job
+## Daily reports
 
-The job runs once per day. For each student it:
-1. aggregates that day's tasks into `daily_reports` (upserted, so re-runs are safe);
-2. writes an in-app `notifications` row for each linked parent with `in_app_enabled`;
-3. emails each linked parent with `email_enabled` via Resend (or logs the email to the console if `RESEND_API_KEY` is unset).
+Reports are generated on demand; there is no scheduler, cron job or email service.
 
-There are three ways to run it:
+`POST /reports/daily/generate` with `{"student_id": "...", "report_date": "2026-11-04"}` (`report_date` defaults to today) aggregates that student's tasks due on the date into `daily_reports` (upserted on `student_id,report_date`, so regenerating is safe) and returns the saved row.
 
-```bash
-# One-shot (e.g. from cron); --date defaults to today
-cd backend && python -m scripts.run_eod_job [--date 2026-11-04]
+- **Parents** may generate reports only for linked children; **teachers** for any student; **students** get 403.
+- On the Parent dashboard, "Generate today's report" generates for the selected child, or for each linked child when "All children" is selected.
 
-# crontab: every day at 20:00
-0 20 * * * cd /path/to/Study/backend && .venv/bin/python -m scripts.run_eod_job >> eod.log 2>&1
-```
-
-- **In the API process**: set `ENABLE_SCHEDULER=true` (plus `EOD_CRON_HOUR`, `EOD_CRON_MINUTE`, `EOD_TIMEZONE`). Use this only with a single API worker, or you will get duplicate emails.
-- **Manually by a teacher**: `POST /reports/daily/run`.
-
-Parents manage their in-app/email preferences on the Parent dashboard (`PUT /notifications/preferences`).
+The `notifications` and `notification_preferences` tables from the initial migration are no longer used.
 
 ## API overview
 
@@ -172,8 +158,7 @@ Parents manage their in-app/email preferences on the Parent dashboard (`PUT /not
 | Documents | `POST /documents` (multipart), `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/download`, `POST /documents/{id}/reingest`, `DELETE /documents/{id}` |
 | Chat | `POST /chat` → `{answer, citations: [{doc_id, page, excerpt, storage_path, title}]}` |
 | Exams | `POST /exams/generate`, `GET /exams`, `GET /exams/{id}`, `POST /exams/{id}/submit` (`submission_type=text|pdf`), `GET /exams/{id}/result` |
-| Reports | `GET /reports/daily`, `POST /reports/daily/run` |
-| Notifications | `GET /notifications`, `POST /notifications/{id}/read`, `GET/PUT /notifications/preferences` |
+| Reports | `GET /reports/daily`, `POST /reports/daily/generate` |
 
 ## Known limitations (v1)
 
