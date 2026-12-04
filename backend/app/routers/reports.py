@@ -1,13 +1,11 @@
 from datetime import date
-from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, HTTPException, status
 
-from app.auth import CurrentUser, CurrentUserDep, Role, linked_student_ids, require_roles, resolve_student_id
+from app.auth import CurrentUserDep, Role, linked_student_ids, resolve_student_id
 from app.deps import DB
-from app.notifications.base import get_notifier
-from app.notifications.eod_job import run_end_of_day
-from app.schemas import EODRunRequest
+from app.schemas import DailyReportGenerateRequest
+from app.services.reports import generate_daily_report
 
 router = APIRouter(prefix="/reports", tags=["reports"])
 
@@ -36,10 +34,11 @@ def daily_reports(
     return query.order("report_date", desc=True).limit(min(limit, 365)).execute().data
 
 
-@router.post("/daily/run")
-def run_daily_reports(
-    body: EODRunRequest, _: Annotated[CurrentUser, Depends(require_roles(Role.teacher))], db: DB
-) -> dict:
-    """Manually trigger the end-of-day job (normally run by cron / scheduler)."""
-    result = run_end_of_day(db, get_notifier(), body.report_date)
-    return result.__dict__
+@router.post("/daily/generate")
+def generate_report(body: DailyReportGenerateRequest, user: CurrentUserDep, db: DB) -> dict:
+    """Build (or rebuild) one student's daily report on demand. Parents: linked children only."""
+    if user.role == Role.student:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Students cannot generate reports")
+    if user.role == Role.parent and body.student_id not in linked_student_ids(db, user.id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Not allowed to access this student")
+    return generate_daily_report(db, body.student_id, body.report_date or date.today())

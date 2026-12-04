@@ -26,7 +26,3 @@ tenacity>=8.5
 
 # Vector store
 pinecone>=5.4,<6
-
-# Notifications / scheduling
-resend>=2.4
-APScheduler>=3.10,<4

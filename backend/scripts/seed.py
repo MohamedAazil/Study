@@ -93,9 +93,6 @@ def seed(skip_ingest: bool) -> None:
     db.table("parent_student_links").upsert(
         {"parent_id": parent_id, "student_id": student_id}, on_conflict="parent_id,student_id"
     ).execute()
-    db.table("notification_preferences").upsert(
-        {"parent_id": parent_id, "in_app_enabled": True, "email_enabled": True}, on_conflict="parent_id"
-    ).execute()
 
     subjects = (
         db.table("subjects")

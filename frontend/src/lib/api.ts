@@ -1,6 +1,5 @@
 import { getAccessToken } from "./supabase";
 import type {
-  AppNotification,
   ChatResponse,
   ChatTurn,
   DailyReport,
@@ -8,7 +7,6 @@ import type {
   DocumentKind,
   Exam,
   GradingResult,
-  NotificationPreferences,
   SlotInput,
   StudyDocument,
   Subject,
@@ -69,7 +67,6 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
 const get = <T>(path: string, query?: Query) => request<T>("GET", path, undefined, query);
 const post = <T>(path: string, body?: unknown, query?: Query) => request<T>("POST", path, body, query);
 const patch = <T>(path: string, body: unknown) => request<T>("PATCH", path, body);
-const put = <T>(path: string, body: unknown) => request<T>("PUT", path, body);
 const del = (path: string) => request<void>("DELETE", path);
 
 export const api = {
@@ -153,12 +150,7 @@ export const api = {
   reports: {
     daily: (params: { student_id?: string; start?: string; end?: string } = {}) =>
       get<DailyReport[]>("/reports/daily", params),
-  },
-  notifications: {
-    list: (unread_only = false) => get<AppNotification[]>("/notifications", { unread_only }),
-    markRead: (id: string) => post<AppNotification>(`/notifications/${id}/read`),
-    preferences: () => get<NotificationPreferences>("/notifications/preferences"),
-    updatePreferences: (prefs: { in_app_enabled: boolean; email_enabled: boolean }) =>
-      put<NotificationPreferences>("/notifications/preferences", prefs),
+    generate: (student_id: string, report_date?: string) =>
+      post<DailyReport>("/reports/daily/generate", { student_id, report_date }),
   },
 };

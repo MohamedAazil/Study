@@ -54,5 +54,4 @@ def link_parent(
         .execute()
         .data[0]
     )
-    db.table("notification_preferences").upsert({"parent_id": parent_id}, on_conflict="parent_id").execute()
     return row

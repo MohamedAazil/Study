@@ -101,12 +101,8 @@ class ExamGenerateRequest(BaseModel):
     difficulty: Difficulty = "medium"
 
 
-class NotificationPreferencesIn(BaseModel):
-    in_app_enabled: bool
-    email_enabled: bool
-
-
-class EODRunRequest(BaseModel):
+class DailyReportGenerateRequest(BaseModel):
+    student_id: str
     report_date: date | None = None
 
 
